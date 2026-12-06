@@ -14,6 +14,7 @@ use App\Models\Visitor;
 use App\Models\VisitorLog;
 use App\Models\Event;
 use App\Models\EventAttendee;
+use App\Models\WorkOrder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -113,10 +114,18 @@ class ReportController extends Controller
             ->get()
             ->keyBy('user_id');
 
-        $rows = $expectedUsers->map(function ($user) use ($logs, $date) {
+        // Work orders behind any of these logs, so the report can say why someone is "present" with no scan.
+        $workOrders = WorkOrder::withTrashed()
+            ->whereIn('work_order_id', $logs->pluck('work_order_id')->filter()->unique())
+            ->with(['creator' => fn ($q) => $q->withTrashed()])
+            ->get()
+            ->keyBy('work_order_id');
+
+        $rows = $expectedUsers->map(function ($user) use ($logs, $date, $workOrders) {
             $log = $logs->get($user['id']);
             $status = $log?->status ?? 'absent';
-            
+            $wo = $log?->work_order_id ? $workOrders->get($log->work_order_id) : null;
+
             return [
                 'student_id' => $user['id'],
                 'name'       => $user['name'],
@@ -125,6 +134,11 @@ class ReportController extends Controller
                 'status'     => strtolower($status),
                 'check_in'   => $log?->check_in_time?->format('H:i') ?? '-',
                 'check_out'  => $log?->check_out_time?->format('H:i') ?? '-',
+                'work_order_id'       => $wo?->work_order_id,
+                'work_order'          => $wo ? trim((string) $wo->description) : null,
+                'work_order_location' => $wo?->location,
+                'work_order_dates'    => $wo ? $wo->date_from?->format('d/m/Y') . ' - ' . $wo->date_to?->format('d/m/Y') : null,
+                'work_order_by'       => $wo?->creator?->full_name,
             ];
         });
 
@@ -226,6 +240,8 @@ class ReportController extends Controller
                 'present'     => $present,
                 'late'        => $late,
                 'absent'      => $absent,
+                // Already included in "present"; shown separately so teachers know why.
+                'work_order'  => $studentLogs->whereNotNull('work_order_id')->count(),
                 'school_days' => $schoolDays,
                 'rate'        => $schoolDays > 0 ? round((($present + $late) / $schoolDays) * 100, 1) : 0,
             ];

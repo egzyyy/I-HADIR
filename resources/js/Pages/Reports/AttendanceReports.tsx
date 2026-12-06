@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Calendar, Download, Filter, Users, FileText, BarChart3, Eye, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { Search, Calendar, Download, Filter, Users, FileText, BarChart3, Eye, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, Briefcase, X } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import axios from 'axios';
 import DashboardLayout from '../../Layouts/DashboardLayout';
@@ -32,7 +32,7 @@ type Stats = { present: number; late: number; absent: number; total: number };
 type SummaryRow = { classroom_id: number; class_name: string; teacher: string; total_students: number; present: number; present_pct: number; absent: number; absent_pct: number };
 type SortDirection = 'asc' | 'desc';
 type AttendanceSortColumn = 'name' | 'date' | 'check_in' | 'check_out' | null;
-type InfographicSortColumn = 'name' | 'date' | 'check_in' | 'check_out' | 'present' | 'late' | 'absent' | 'rate' | null;
+type InfographicSortColumn = 'name' | 'date' | 'check_in' | 'check_out' | 'present' | 'work_order' | 'late' | 'absent' | 'rate' | null;
 type SummarySortColumn = 'class_name' | 'teacher' | 'total_students' | 'present' | 'present_pct' | 'absent' | 'absent_pct' | null;
 
 // ─── Shared sort helpers ──────────────────────────────────────────────────────
@@ -87,6 +87,53 @@ const statusBadge = (status: string) => {
   if (status === 'not_in') return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-500">Not In</span>;
   return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">Absent</span>;
 };
+
+// Teal tag shown next to "Present" when the day was credited by a teacher's work order.
+const WorkOrderTag = ({ row }: { row: any }) => {
+  const [open, setOpen] = useState(false);
+  if (!row?.work_order_id) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Credited by a work order. Click for details."
+        className="ml-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-100 hover:bg-teal-100 transition-colors align-middle"
+      >
+        <Briefcase size={11} /> Work Order
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40" onClick={() => setOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md text-left" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+              <h3 className="font-bold text-gray-800 flex items-center gap-2"><Briefcase size={16} className="text-teal-600" /> Work Order #{row.work_order_id}</h3>
+              <button onClick={() => setOpen(false)} className="p-1 rounded-lg text-gray-400 hover:bg-gray-100"><X size={18} /></button>
+            </div>
+            <div className="px-5 py-4 space-y-3 text-sm">
+              <p className="text-xs text-teal-800 bg-teal-50 border border-teal-100 rounded-lg px-3 py-2">
+                <b>{row.name}</b> was away on this work order, so this school day counts as <b>present</b>.
+              </p>
+              {[
+                ['Description', row.work_order],
+                ['Location', row.work_order_location],
+                ['Dates', row.work_order_dates],
+                ['Submitted by', row.work_order_by],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">{label}</p>
+                  <p className="text-gray-800 font-medium whitespace-pre-line break-words">{value || '-'}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+const workOrderText = (row: any) =>
+  row?.work_order_id ? `Work Order #${row.work_order_id}: ${row.work_order ?? ''}${row.work_order_location ? ` @ ${row.work_order_location}` : ''}` : '-';
 
 function exportCSV(rows: any[], filename: string) {
   if (!rows.length) return;
@@ -302,7 +349,7 @@ const AttendanceReport = () => {
         <td style="text-align:center">${row.status.toUpperCase()}</td>
         <td style="text-align:center">${row.check_in}</td>
         <td style="text-align:center">${row.check_out}</td>
-        <td style="text-align:center">-</td>
+        <td style="text-align:center">${workOrderText(row)}</td>
       </tr>
     `).join('');
 
@@ -465,7 +512,7 @@ const AttendanceReport = () => {
                     <td className="px-6 py-3 text-sm font-semibold text-gray-800">{row.name}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{row.class}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{formatStandardDate(row.date)}</td>
-                    <td className="px-6 py-3">{statusBadge(row.status)}</td>
+                    <td className="px-6 py-3 whitespace-nowrap">{statusBadge(row.status)}<WorkOrderTag row={row} /></td>
                     <td className="px-6 py-3 text-sm text-gray-600">{row.check_in}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{row.check_out}</td>
                   </tr>
@@ -564,7 +611,7 @@ const InfographicReport = () => {
       if (sortColumn === 'check_out') {
         return compareNullableNumbers(parseTimeValue(a.check_out), parseTimeValue(b.check_out), sortDirection);
       }
-      if (['present', 'late', 'absent', 'rate'].includes(sortColumn)) {
+      if (['present', 'work_order', 'late', 'absent', 'rate'].includes(sortColumn)) {
         const aNum = Number(a[sortColumn] ?? 0);
         const bNum = Number(b[sortColumn] ?? 0);
         return sortDirection === 'asc' ? aNum - bNum : bNum - aNum;
@@ -617,7 +664,7 @@ const InfographicReport = () => {
       tr += `<td style="text-align:center">${row.check_in ?? '-'}</td>`;
       tr += `<td style="text-align:center">${row.check_out ?? '-'}</td>`;
       if (activeStatusTab === 'present' || activeStatusTab === 'late') {
-        tr += `<td style="text-align:center">-</td><td style="text-align:center">-</td>`;
+        tr += `<td style="text-align:center">${workOrderText(row)}</td><td style="text-align:center">${(row as any).work_order_location ?? '-'}</td>`;
       }
       tr += `</tr>`;
       return tr;
@@ -780,6 +827,9 @@ const InfographicReport = () => {
                       <th onClick={() => handleSort('present')} className="px-6 py-3 text-xs font-bold text-gray-800 uppercase tracking-wider border-r border-gray-100 cursor-pointer hover:bg-gray-100 select-none">
                         Present <SortIcon active={sortColumn === 'present'} direction={sortDirection} />
                       </th>
+                      <th onClick={() => handleSort('work_order')} title="Days credited as present because of a work order (already included in Present)" className="px-6 py-3 text-xs font-bold text-teal-700 uppercase tracking-wider border-r border-gray-100 cursor-pointer hover:bg-gray-100 select-none whitespace-nowrap">
+                        Work Order <SortIcon active={sortColumn === 'work_order'} direction={sortDirection} />
+                      </th>
                       <th onClick={() => handleSort('late')} className="px-6 py-3 text-xs font-bold text-gray-800 uppercase tracking-wider border-r border-gray-100 cursor-pointer hover:bg-gray-100 select-none">
                         Late <SortIcon active={sortColumn === 'late'} direction={sortDirection} />
                       </th>
@@ -809,7 +859,7 @@ const InfographicReport = () => {
               <tbody>
                 {currentData.length === 0 ? (
                   <tr>
-                    <td colSpan={activeTab === 'student' ? 7 : 6} className="px-6 py-8 text-center text-gray-500 text-sm">
+                    <td colSpan={(activeTab === 'student' ? 7 : 6) + (viewType === 'month' ? 1 : 0)} className="px-6 py-8 text-center text-gray-500 text-sm">
                       No data available in table
                     </td>
                   </tr>
@@ -819,7 +869,14 @@ const InfographicReport = () => {
                     <td className="px-6 py-3 text-sm font-semibold text-gray-800">{row.name}</td>
                     {activeTab === 'student' && <td className="px-6 py-3 text-sm text-gray-600">{row.class ?? '-'}</td>}
                     <td className="px-6 py-3 text-sm text-gray-600">{viewType === 'month' ? row.present : (formatStandardDate(row.date) ?? '-')}</td>
-                    <td className="px-6 py-3 text-sm text-gray-600">{viewType === 'month' ? row.late : (row.status ? statusBadge(row.status) : '-')}</td>
+                    {viewType === 'month' && (
+                      <td className="px-6 py-3 text-sm">
+                        {row.work_order > 0
+                          ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-teal-50 text-teal-700 border border-teal-100"><Briefcase size={11} /> {row.work_order}</span>
+                          : <span className="text-gray-300">0</span>}
+                      </td>
+                    )}
+                    <td className="px-6 py-3 text-sm text-gray-600 whitespace-nowrap">{viewType === 'month' ? row.late : (row.status ? <>{statusBadge(row.status)}<WorkOrderTag row={row} /></> : '-')}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{viewType === 'month' ? row.absent : (row.check_in ?? '-')}</td>
                     <td className="px-6 py-3 text-sm font-mono text-gray-600">{viewType === 'month' ? `${row.rate}%` : (row.check_out ?? '-')}</td>
                   </tr>

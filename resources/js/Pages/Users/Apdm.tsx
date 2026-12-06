@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Upload, AlertCircle, CheckCircle, ChevronDown, FileSpreadsheet, 
+  Upload, AlertCircle, CheckCircle, FileSpreadsheet,
   Download, Info, Search, X, Check, Users, Eye, Loader2, Filter,
-  Columns, Maximize2
+  Columns, Maximize2, ShieldAlert, RefreshCw, ArrowRight
 } from 'lucide-react';
 import DashboardLayout from '../../Layouts/DashboardLayout';
+import apdmFormatImage from '../../assets/apdm.png';
+import saveAs from '../../assets/saveas.png';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 
@@ -82,7 +84,8 @@ const ImportApdm = () => {
 
   // Form states
   const [classes, setClasses] = useState<any[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState('auto');
+  // Preview table filter from the error card: a normalised class name, '' for "no class", null for all.
+  const [classFilter, setClassFilter] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
@@ -99,20 +102,24 @@ const ImportApdm = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Fetch available classes on mount
-  useEffect(() => {
-    const fetchClasses = async () => {
-      try {
-        const response = await axios.get('/api/classes');
-        if (response.data.success) {
-          setClasses(response.data.data);
-        }
-      } catch (error) {
-        console.error("Failed to load classes", error);
+  // Fetch available classes (on mount, and again from the preview's "Re-check" button)
+  const [recheckingClasses, setRecheckingClasses] = useState(false);
+  const fetchClasses = async () => {
+    try {
+      const response = await axios.get('/api/classes');
+      if (response.data.success) {
+        setClasses(response.data.data);
       }
-    };
-    fetchClasses();
-  }, []);
+    } catch (error) {
+      console.error("Failed to load classes", error);
+    }
+  };
+  useEffect(() => { fetchClasses(); }, []);
+  const recheckClasses = async () => {
+    setRecheckingClasses(true);
+    await fetchClasses();
+    setRecheckingClasses(false);
+  };
 
   // Process selected or dropped file and trigger preview
   const handleFileProcess = async (file: File) => {
@@ -124,6 +131,7 @@ const ImportApdm = () => {
 
     setSelectedFile(file);
     setIsPreviewing(true);
+    setClassFilter(null);
 
     const formData = new FormData();
     formData.append('file', file);
@@ -186,7 +194,7 @@ const ImportApdm = () => {
 
     try {
       const response = await axios.post('/api/apdm/import', {
-        classroom_id: selectedClassId,
+        classroom_id: 'auto',
         students: previewStudents,
       });
 
@@ -204,6 +212,24 @@ const ImportApdm = () => {
     }
   };
 
+  // Class check for the preview. The import matches NAMA KELAS to existing classes
+  // ignoring case and surrounding spaces; anything else becomes a brand-new class.
+  const normClass = (v: string) => String(v ?? '').trim().toUpperCase();
+  const looseClass = (v: string) => normClass(v).replace(/[\s\-_.]+/g, '');
+  const existingByNorm = new Map(classes.map(c => [normClass(c.name), c.name as string]));
+  const existingByLoose = new Map(classes.map(c => [looseClass(c.name), c.name as string]));
+  const classCheck = previewClasses
+    .filter(n => normClass(n) !== '' && !existingByNorm.has(normClass(n)))
+    .map(n => ({
+      name: n,
+      students: previewStudents.filter(s => normClass(s.class_name) === normClass(n)).length,
+      similar: existingByLoose.get(looseClass(n)) ?? null,
+    }));
+  const noClassCount = previewStudents.filter(s => normClass(s.class_name) === '').length;
+  // Unknown or empty NAMA KELAS blocks the import (the server enforces the same rule).
+  const classBlocked = classCheck.length > 0 || noClassCount > 0;
+  const badClassKeys = new Set(classCheck.map(c => normClass(c.name)));
+
   // Visible columns based on selected category filter
   const visibleColumns = APDM_COLUMNS.filter(col => {
     if (activeCategory === 'all') return true;
@@ -212,6 +238,7 @@ const ImportApdm = () => {
 
   // Filter preview records by search query
   const filteredStudents = previewStudents.filter(s => {
+    if (classFilter !== null && normClass(s.class_name) !== classFilter) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -265,6 +292,22 @@ const ImportApdm = () => {
         </div>
 
         <div className="p-8 space-y-8">
+          {/* Format Requirement (example images) */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-bold text-role">Format Requirement:</h3>
+            <p className="text-sm text-gray-500">The data in the file must include the exact APDM headers. See the example below.</p>
+            <div className="rounded-xl border border-gray-100 overflow-hidden">
+              <img src={apdmFormatImage} alt="APDM file format example" className="w-full h-auto object-cover" />
+            </div>
+
+            <p className="text-sm text-gray-500">
+              Upload the file as <b>.xlsx</b>, or save it in this CSV format (<b>CSV (Comma delimited)</b>).
+            </p>
+            <div>
+              <img src={saveAs} alt="Save As CSV (Comma delimited)" className="w-full sm:w-1/3 h-auto object-cover rounded-lg border border-gray-100" />
+            </div>
+          </div>
+
           {/* Header Format Guide */}
           <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-5 space-y-3">
             <div className="flex items-center gap-2 text-blue-900 font-bold text-sm">
@@ -294,32 +337,12 @@ const ImportApdm = () => {
             </div>
           </div>
 
-          {/* Class Destination Selector */}
+          {/* Class assignment: always taken from NAMA KELAS */}
           <div className="max-w-xl space-y-2">
-            <label className="block text-sm font-bold text-role">
-              Destination Class
-            </label>
-            <div className="relative">
-              <select 
-                value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-white border border-gray-200 focus:border-role focus:ring-2 focus:ring-role/10 outline-none transition-all appearance-none text-gray-700 cursor-pointer"
-              >
-                <option value="auto">
-                  🌟 Auto-detect classes from file (Recommended for 'Keseluruhan Murid')
-                </option>
-                <optgroup label="Or force all students to a specific class:">
-                  {classes.map((cls) => (
-                    <option key={cls.id} value={cls.id}>{cls.name}</option>
-                  ))}
-                </optgroup>
-              </select>
-              <ChevronDown size={16} className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none" />
-            </div>
-            <p className="text-xs text-gray-400">
-              {selectedClassId === 'auto' 
-                ? "Students will be automatically enrolled into their classes according to Column K ('NAMA KELAS')."
-                : "All students in the file will be assigned to the selected class."}
+            <label className="block text-sm font-bold text-role">Class Assignment</label>
+            <p className="text-sm text-gray-600 flex items-start gap-2">
+              <CheckCircle size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+              <span>Classes are taken from the <b>NAMA KELAS</b> column. Every class must already exist in the system (Academic &gt; Class). If a class is misspelt or missing, the preview shows it and the import is blocked until it's fixed.</span>
             </p>
           </div>
 
@@ -499,19 +522,111 @@ const ImportApdm = () => {
                   <span>
                     Classes: <strong className="text-blue-950">{previewClasses.join(', ') || 'Auto-assign'}</strong>
                   </span>
-                  {selectedClassId !== 'auto' && (
-                    <>
-                      <span>•</span>
-                      <span className="text-amber-800 font-semibold bg-amber-100 px-2 py-0.5 rounded">
-                        Class forced to: {classes.find(c => String(c.id) === String(selectedClassId))?.name || selectedClassId}
-                      </span>
-                    </>
-                  )}
                 </div>
                 <div className="text-gray-500 text-[11px]">
                   Displaying {visibleColumns.length} of {APDM_COLUMNS.length} columns • Drag/scroll table horizontally →
                 </div>
               </div>
+
+              {/* Class check: blocks the import while any NAMA KELAS is unknown or empty */}
+              {classBlocked && (
+                <div className="px-6 pt-4 pb-3 bg-gradient-to-b from-red-50/80 to-transparent">
+                  <div className="rounded-2xl border border-red-200 bg-white shadow-lg shadow-red-500/10 overflow-hidden">
+                    {/* Header */}
+                    <div className="flex flex-col md:flex-row md:items-center gap-3 px-5 py-4 border-b border-red-100 bg-gradient-to-r from-red-50 via-white to-white">
+                      <div className="flex items-start gap-3 flex-1 min-w-0">
+                        <span className="relative flex w-11 h-11 shrink-0 items-center justify-center rounded-full bg-red-100 ring-4 ring-red-50">
+                          <span className="absolute inset-0 rounded-full bg-red-200 animate-ping opacity-30" />
+                          <ShieldAlert size={22} className="relative text-red-600" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-red-700 leading-tight">Import blocked</h3>
+                          <p className="text-xs text-gray-600 mt-0.5">
+                            The <b>NAMA KELAS</b> column has {classCheck.length + (noClassCount > 0 ? 1 : 0)} problem{classCheck.length + (noClassCount > 0 ? 1 : 0) === 1 ? '' : 's'}.
+                            Fix them, then upload the file again. Click a row to see the affected students.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 md:shrink-0">
+                        {classCheck.length > 0 && (
+                          <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-bold">
+                            {classCheck.length} class{classCheck.length === 1 ? '' : 'es'} not found
+                          </span>
+                        )}
+                        {noClassCount > 0 && (
+                          <span className="px-2.5 py-1 rounded-full bg-orange-500 text-white text-[11px] font-bold">
+                            {noClassCount} without class
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={recheckClasses}
+                          disabled={recheckingClasses}
+                          title="Created the missing class under Academic > Class? Re-check without uploading again."
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-900 text-white text-[11px] font-bold hover:bg-gray-700 disabled:opacity-50 transition-colors"
+                        >
+                          <RefreshCw size={12} className={recheckingClasses ? 'animate-spin' : ''} /> Re-check classes
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Issue list */}
+                    <div className="max-h-44 overflow-y-auto divide-y divide-gray-100">
+                      {classCheck.map(c => {
+                        const key = normClass(c.name);
+                        const active = classFilter === key;
+                        return (
+                          <button
+                            key={c.name}
+                            type="button"
+                            onClick={() => setClassFilter(active ? null : key)}
+                            className={`w-full flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 text-left text-xs transition-colors ${active ? 'bg-red-50' : 'hover:bg-gray-50'}`}
+                          >
+                            <span className={`w-1 self-stretch rounded-full ${c.similar ? 'bg-red-500' : 'bg-amber-400'}`} />
+                            {/* Spaces drawn as ␣ so "4␣␣Rajin" doesn't look identical to "4 Rajin" */}
+                            <code title={`"${c.name}"`} className="px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 font-bold text-[12px]">
+                              {c.name.replace(/ /g, '␣')}
+                            </code>
+                            <span className="text-gray-500">{c.students} student{c.students === 1 ? '' : 's'}</span>
+                            <span className="ml-auto flex items-center gap-1.5">
+                              {c.similar ? (
+                                <>
+                                  <span className="text-gray-500">Did you mean</span>
+                                  <ArrowRight size={12} className="text-gray-400" />
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">{c.similar}</span>
+                                </>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-semibold">Not in system: check spelling or create class</span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {noClassCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setClassFilter(classFilter === '' ? null : '')}
+                          className={`w-full flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 text-left text-xs transition-colors ${classFilter === '' ? 'bg-orange-50' : 'hover:bg-gray-50'}`}
+                        >
+                          <span className="w-1 self-stretch rounded-full bg-orange-500" />
+                          <code className="px-2 py-0.5 rounded-md bg-gray-100 border border-gray-200 text-gray-500 font-bold text-[12px] italic">(empty)</code>
+                          <span className="text-gray-500">{noClassCount} student{noClassCount === 1 ? '' : 's'}</span>
+                          <span className="ml-auto px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-orange-700 font-semibold">Fill in NAMA KELAS in the file</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* How to fix */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-x-6 gap-y-1.5 px-5 py-2.5 bg-gray-50 border-t border-gray-100 text-[11px] text-gray-600">
+                      <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded-full bg-gray-900 text-white text-[9px] font-bold flex items-center justify-center">1</span> Spelling mistake? Correct it in Excel and upload again.</span>
+                      <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded-full bg-gray-900 text-white text-[9px] font-bold flex items-center justify-center">2</span> New class? Create it in <b>Academic › Class</b>, then press <b>Re-check classes</b>.</span>
+                      {classFilter !== null && (
+                        <button type="button" onClick={() => setClassFilter(null)} className="sm:ml-auto font-bold text-red-600 hover:underline">Show all students</button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Scrollable 61-Column Table */}
               <div className="flex-1 overflow-auto p-4 bg-gray-50/30">
@@ -557,10 +672,12 @@ const ImportApdm = () => {
                                     }`}
                                   >
                                     {col.key === 'class_name' ? (
-                                      <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 font-semibold border border-purple-100 text-[11px]">
-                                        {selectedClassId !== 'auto'
-                                          ? (classes.find(c => String(c.id) === String(selectedClassId))?.name || selectedClassId)
-                                          : (val || 'N/A')}
+                                      <span className={`px-2 py-0.5 rounded-md font-semibold border text-[11px] whitespace-pre ${
+                                        normClass(val) === '' || badClassKeys.has(normClass(val))
+                                          ? 'bg-red-50 text-red-700 border-red-300 ring-2 ring-red-100'
+                                          : 'bg-purple-50 text-purple-700 border-purple-100'
+                                      }`}>
+                                        {val || 'N/A'}
                                       </span>
                                     ) : col.key === 'gender' ? (
                                       val ? (
@@ -592,6 +709,11 @@ const ImportApdm = () => {
                 </div>
 
                 <div className="flex items-center gap-3">
+                  {classBlocked && (
+                    <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-red-600">
+                      <AlertCircle size={14} /> Fix the class names to enable import
+                    </span>
+                  )}
                   <button
                     onClick={() => setShowPreviewModal(false)}
                     disabled={isImporting}
@@ -601,8 +723,9 @@ const ImportApdm = () => {
                   </button>
                   <button
                     onClick={handleConfirmImport}
-                    disabled={isImporting || previewStudents.length === 0}
-                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition-all transform hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={isImporting || previewStudents.length === 0 || classBlocked}
+                    title={classBlocked ? 'Some NAMA KELAS values are not in the system. Fix them first.' : undefined}
+                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#0ea5e9] hover:bg-[#0284c7] text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition-all transform hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:bg-[#0ea5e9]"
                   >
                     {isImporting ? (
                       <>

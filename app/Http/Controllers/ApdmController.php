@@ -109,9 +109,41 @@ class ApdmController extends Controller
             return response()->json(['message' => 'No student records to import.'], 400);
         }
 
-        $classroomCache = [];
-        if ($defaultClassroom) {
-            $classroomCache[strtoupper($defaultClassroom->name)] = $defaultClassroom;
+        // Every class in NAMA KELAS must already exist. A misspelt class name would otherwise
+        // quietly create a duplicate class, so the whole import is refused until the file is fixed
+        // (or the class is created under Academic > Class first). The one-class override skips this.
+        $classroomCache = Classroom::where('school_id', $schoolId)->get()
+            ->keyBy(fn ($c) => strtoupper(trim($c->name)))
+            ->all();
+
+        if (!$defaultClassroom) {
+            $unknownClasses = [];
+            $missingClass = 0;
+            foreach ($students as $s) {
+                if (trim($s['ic_number'] ?? '') === '' || trim($s['name'] ?? '') === '') continue;
+                $cls = trim($s['class_name'] ?? '');
+                if ($cls === '') {
+                    $missingClass++;
+                } elseif (!isset($classroomCache[strtoupper($cls)])) {
+                    $unknownClasses[$cls] = ($unknownClasses[$cls] ?? 0) + 1;
+                }
+            }
+
+            if ($unknownClasses || $missingClass) {
+                $parts = [];
+                if ($unknownClasses) {
+                    $parts[] = count($unknownClasses) . ' class(es) in NAMA KELAS are not in the system: '
+                        . implode(', ', array_map(fn ($n) => "\"$n\"", array_keys($unknownClasses)));
+                }
+                if ($missingClass) {
+                    $parts[] = "$missingClass student(s) have no NAMA KELAS";
+                }
+                return response()->json([
+                    'message'         => 'Import blocked. ' . implode('; ', $parts) . '. Fix the file, or create the class under Academic > Class first.',
+                    'unknown_classes' => $unknownClasses,
+                    'missing_class'   => $missingClass,
+                ], 422);
+            }
         }
 
         $importedCount = 0;
@@ -245,23 +277,9 @@ class ApdmController extends Controller
                 if ($defaultClassroom) {
                     $assignedClassroom = $defaultClassroom;
                 } else {
+                    // Validated above: every non-empty NAMA KELAS maps to an existing class.
                     $rowClassName = trim($s['class_name'] ?? '');
-                    if ($rowClassName !== '') {
-                        $classKey = strtoupper($rowClassName);
-                        if (!isset($classroomCache[$classKey])) {
-                            $classroomCache[$classKey] = Classroom::firstOrCreate(
-                                [
-                                    'school_id' => $schoolId,
-                                    'name' => $rowClassName,
-                                ],
-                                [
-                                    'school_session_id' => $activeSession->school_session_id,
-                                    'is_active' => true,
-                                ]
-                            );
-                        }
-                        $assignedClassroom = $classroomCache[$classKey];
-                    }
+                    $assignedClassroom = $classroomCache[strtoupper($rowClassName)] ?? null;
                 }
 
                 // Enroll student into the classroom
