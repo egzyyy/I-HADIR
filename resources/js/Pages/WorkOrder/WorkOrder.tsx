@@ -79,6 +79,14 @@ const firstError = (err: any, fallback: string) => {
     return err?.response?.data?.message || fallback;
 };
 
+// A work order must start tomorrow or later (the server enforces the same rule).
+const earliestStart = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const PAST_DATE_MSG = '"Date From" must be tomorrow or later. Today and past dates are not allowed.';
+
 const inputCls = 'w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-sm focus:border-role focus:ring-2 focus:ring-role/10 outline-none transition-all placeholder:text-gray-400';
 
 // ─── Small UI pieces ──────────────────────────────────────────────────────────
@@ -365,6 +373,7 @@ const WorkOrderContent = () => {
         const e: Record<string, string> = {};
         if (!form.description.trim()) e.description = 'Description is required.';
         if (!form.date_from) e.date_from = 'Date From is required.';
+        else if (form.date_from < earliestStart()) e.date_from = PAST_DATE_MSG;
         if (!form.date_to) e.date_to = 'Date To is required.';
         if (form.date_from && form.date_to && form.date_to < form.date_from) e.date_to = '"Date To" must be on or after "Date From".';
         if (!form.location.trim()) e.location = 'Place / Location is required.';
@@ -374,6 +383,10 @@ const WorkOrderContent = () => {
     };
 
     const save = async (status: Status) => {
+        if (status === 'draft' && form.date_from && form.date_from < earliestStart()) {
+            setErrors(e => ({ ...e, date_from: PAST_DATE_MSG }));
+            return;
+        }
         if (status === 'draft' && form.date_from && form.date_to && form.date_to < form.date_from) {
             setErrors(e => ({ ...e, date_to: '"Date To" must be on or after "Date From".' }));
             return;
@@ -513,12 +526,14 @@ const WorkOrderContent = () => {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                                 <div>
                                     <Label required>Date From</Label>
-                                    <input type="date" value={form.date_from} onChange={e => update('date_from', e.target.value)} className={`${inputCls} ${errors.date_from ? 'border-red-300' : ''}`} />
-                                    {errors.date_from && <p className="text-xs text-red-500 mt-1">{errors.date_from}</p>}
+                                    <input type="date" value={form.date_from} min={earliestStart()} onChange={e => update('date_from', e.target.value)} className={`${inputCls} ${errors.date_from ? 'border-red-300' : ''}`} />
+                                    {errors.date_from
+                                        ? <p className="text-xs text-red-500 mt-1">{errors.date_from}</p>
+                                        : <p className="text-xs text-gray-400 mt-1">Earliest: tomorrow ({fmtDate(earliestStart())})</p>}
                                 </div>
                                 <div>
                                     <Label required>Date To</Label>
-                                    <input type="date" value={form.date_to} min={form.date_from || undefined} onChange={e => update('date_to', e.target.value)} className={`${inputCls} ${errors.date_to ? 'border-red-300' : ''}`} />
+                                    <input type="date" value={form.date_to} min={form.date_from || earliestStart()} onChange={e => update('date_to', e.target.value)} className={`${inputCls} ${errors.date_to ? 'border-red-300' : ''}`} />
                                     {errors.date_to && <p className="text-xs text-red-500 mt-1">{errors.date_to}</p>}
                                 </div>
                             </div>

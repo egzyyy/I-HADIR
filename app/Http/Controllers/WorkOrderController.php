@@ -212,7 +212,8 @@ class WorkOrderController extends Controller
         return $request->validate([
             'status'          => 'required|in:draft,submitted',
             'description'     => "$req|string|max:5000",
-            'date_from'       => "$req|date",
+            // A work order is planned ahead: it may not start today or on a past date.
+            'date_from'       => "$req|date|after:today",
             'date_to'         => "$req|date|after_or_equal:date_from" . $maxTo,
             'location'        => "$req|string|max:255",
             'category'        => 'required|in:individual,group',
@@ -223,6 +224,7 @@ class WorkOrderController extends Controller
             'document'        => ($submitting && !$hasDoc ? 'required|' : 'nullable|') . self::DOC_RULE,
             'remove_document' => 'nullable|boolean',
         ], [
+            'date_from.after'         => '"Date From" must be tomorrow or later. Today and past dates are not allowed.',
             'date_to.before_or_equal' => 'A work order can cover at most 31 days.',
             'document.required'       => 'Please upload the instruction letter / email before submitting.',
             'date_to.after_or_equal'  => '"Date To" must be on or after "Date From".',
