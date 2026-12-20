@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Mail, Lock, ArrowLeft, LogIn, KeyRound, Shield, EyeOff, Eye, CheckCircle, AlertCircle } from 'lucide-react';
+import { Mail, Phone, User, Building2, ArrowLeft, KeyRound, Shield, EyeOff, Eye, AlertCircle } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import BrandLogos from '../../Components/common/BrandLogos';
 import { useBranding } from '../../hooks/useBranding';
@@ -10,6 +10,19 @@ import { useAuth, homeForRole } from '../../contexts/AuthContext';
 axios.defaults.withCredentials = true;
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
 
+interface AdminContact {
+  name: string;
+  email: string;
+  phone: string;
+  profile_pic?: string | null;
+}
+
+const DEFAULT_SCHOOL_CONTACT: AdminContact = {
+  name: 'Sekolah Kebangsaan Pulau Serai',
+  phone: '09-426 6437',
+  email: 'CBA5089@moe.edu.my',
+};
+
 export default function Login() {
   const navigate = useNavigate();
   const { refresh } = useAuth();
@@ -17,7 +30,8 @@ export default function Login() {
   // I-HADIR system logo. ?school= carries the slug when arriving from a school
   // landing page; otherwise the API resolves the single hosted school.
   const [searchParams] = useSearchParams();
-  const { schoolLogo, schoolName } = useBranding(searchParams.get('school') ?? undefined);
+  const schoolSlug = searchParams.get('school') ?? undefined;
+  const { schoolLogo, schoolName } = useBranding(schoolSlug);
   const [showPassword, setShowPassword] = useState(false);
   const [view, setView] = useState<'login' | 'forgot-password'>('login');
 
@@ -26,10 +40,37 @@ export default function Login() {
   const [errors, setErrors] = useState<any>({});
   const [processing, setProcessing] = useState(false);
 
-  // --- PASSWORD RESET STATE ---
-  const [resetData, setResetData] = useState({ ic_number: '', school_code: '', password: '' });
-  const [resetProcessing, setResetProcessing] = useState(false);
-  const [resetFeedback, setResetFeedback] = useState<{ type: 'success' | 'error', message: string } | null>(null);
+  // --- ADMIN CONTACTS STATE (for Forgot Password view) ---
+  const [adminContacts, setAdminContacts] = useState<AdminContact[]>([]);
+  const [contactsLoaded, setContactsLoaded] = useState(false);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [failedAvatars, setFailedAvatars] = useState<Record<number, boolean>>({});
+
+  useEffect(() => {
+    if (view !== 'forgot-password' || contactsLoaded) return;
+
+    const fetchAdminContacts = async () => {
+      setLoadingContacts(true);
+      try {
+        const res = await axios.get('/api/public/admin-contacts', {
+          params: schoolSlug ? { school: schoolSlug } : {},
+        });
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          setAdminContacts(res.data.data.slice(0, 2));
+        } else {
+          setAdminContacts([]);
+        }
+      } catch (err) {
+        console.error('Failed to fetch admin contacts:', err);
+        setAdminContacts([]);
+      } finally {
+        setContactsLoaded(true);
+        setLoadingContacts(false);
+      }
+    };
+
+    fetchAdminContacts();
+  }, [view, contactsLoaded, schoolSlug]);
 
   // --- LOGIN HANDLER ---
   const submit = async (e: React.FormEvent) => {
@@ -57,51 +98,22 @@ export default function Login() {
     }
   };
 
-  // --- RESET PASSWORD HANDLER ---
-  const handleReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setResetProcessing(true);
-    setResetFeedback(null);
-
-    // Basic Frontend Validation
-    if (!resetData.ic_number || !resetData.school_code || resetData.password.length < 8) {
-      setResetFeedback({ type: 'error', message: 'Please fill all fields. Password must be at least 8 characters.' });
-      setResetProcessing(false);
-      return;
-    }
-
-    try {
-      const response = await axios.post('/password/reset-by-code', resetData);
-      if (response.data.success) {
-        setResetFeedback({ type: 'success', message: 'Password reset successfully! You can now log in.' });
-        // Clear form
-        setResetData({ ic_number: '', school_code: '', password: '' });
-        // Auto redirect to login after 2 seconds
-        setTimeout(() => setView('login'), 2500);
-      }
-    } catch (error: any) {
-      setResetFeedback({
-        type: 'error',
-        message: error.response?.data?.message || 'Failed to reset password. Please try again.'
-      });
-    } finally {
-      setResetProcessing(false);
-    }
-  };
-
   if (view === 'forgot-password') {
+    const hasAdmins = adminContacts.length > 0;
+    const contactsToDisplay = hasAdmins ? adminContacts : [DEFAULT_SCHOOL_CONTACT];
+
     return (
       <div className="min-h-screen w-full flex bg-[#fcfafa]">
-        {/* Left Side - Form */}
+        {/* Left Side - Admin Contact List */}
         <div className="w-full lg:w-1/2 flex flex-col p-8 lg:p-12 xl:p-16 relative">
           {/* Logo - Clickable to go back */}
-          <div className="flex items-center gap-2 cursor-pointer mb-8" onClick={() => { setView('login'); setResetFeedback(null); }}>
+          <div className="flex items-center gap-2 cursor-pointer mb-8" onClick={() => setView('login')}>
             <div className="flex-shrink-0 flex items-center">
               <BrandLogos src={schoolLogo} fallback="school" size="h-24" alt={schoolName ?? 'School Logo'} />
             </div>
           </div>
 
-          {/* Form Container */}
+          {/* Content Container */}
           <div className="flex-1 flex flex-col justify-center max-w-md mx-auto w-full">
             {/* Header with Icon */}
             <div className="mb-8 text-center">
@@ -110,104 +122,86 @@ export default function Login() {
               </div>
               <h2 className="text-3xl font-bold text-[#2f4fa8] mb-3">Forgot Your Password?</h2>
               <p className="text-gray-500 text-sm leading-relaxed">
-                Verify your identity to create a new password and regain access to the system.
+                Please contact the school {hasAdmins ? 'administrator' : 'office'} below to request a password reset for your account.
               </p>
             </div>
 
-            {/* FEEDBACK MESSAGES */}
-            {resetFeedback && (
-              <div className={`mb-6 p-4 rounded-xl flex items-start gap-3 text-sm font-medium ${resetFeedback.type === 'success' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-600 border border-red-100'
-                }`}>
-                {resetFeedback.type === 'success' ? <CheckCircle size={20} /> : <AlertCircle size={20} />}
-                <p className="mt-0.5">{resetFeedback.message}</p>
-              </div>
-            )}
-
-            <form className="space-y-6" onSubmit={handleReset}>
-
-              {/* IC Number Field (Security measure) */}
-              <div className="relative group">
-                <label className="block text-sm font-semibold text-[#2f4fa8] mb-2">
-                  Admin IC Number
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={resetData.ic_number}
-                    onChange={(e) => setResetData({ ...resetData, ic_number: e.target.value })}
-                    placeholder="Enter your IC number"
-                    className="w-full px-4 py-3 bg-transparent border-b-2 border-gray-300 focus:border-[#2f4fa8] outline-none transition-all duration-300 text-[#2f4fa8] placeholder-gray-400"
-                  />
-                  <div className="absolute bottom-0 left-0 h-0.5 w-0 bg-[#c53336] transition-all duration-300 group-focus-within:w-full"></div>
+            {/* Contact Cards */}
+            <div className="space-y-4 mb-8">
+              {loadingContacts ? (
+                <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-sm text-gray-400 animate-pulse">
+                  Loading contact information...
                 </div>
-              </div>
-
-              {/* School Code Field */}
-              <div className="relative group">
-                <label className="block text-sm font-semibold text-[#2f4fa8] mb-2">
-                  School Code
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={resetData.school_code}
-                    onChange={(e) => setResetData({ ...resetData, school_code: e.target.value })}
-                    placeholder="Enter your school code (e.g. MEA1023)"
-                    className="w-full px-4 py-3 bg-transparent border-b-2 border-gray-300 focus:border-[#2f4fa8] outline-none transition-all duration-300 text-[#2f4fa8] placeholder-gray-400"
-                  />
-                  <div className="absolute bottom-0 left-0 h-0.5 w-0 bg-[#c53336] transition-all duration-300 group-focus-within:w-full"></div>
-                </div>
-              </div>
-
-              {/* New Password Field */}
-              <div className="relative group">
-                <label className="block text-sm font-semibold text-[#2f4fa8] mb-2">
-                  New Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={resetData.password}
-                    onChange={(e) => setResetData({ ...resetData, password: e.target.value })}
-                    placeholder="Create a secure password"
-                    className="w-full px-4 py-3 bg-transparent border-b-2 border-gray-300 focus:border-[#2f4fa8] outline-none transition-all duration-300 text-[#2f4fa8] placeholder-gray-400 pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-[#2f4fa8] transition-colors"
+              ) : (
+                contactsToDisplay.map((contact, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:border-[#2f4fa8]/40 transition-all space-y-3"
                   >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                  <div className="absolute bottom-0 left-0 h-0.5 w-0 bg-[#c53336] transition-all duration-300 group-focus-within:w-full"></div>
-                </div>
-                <p className="mt-2 text-xs text-gray-500 flex items-center gap-1">
-                  <Shield size={12} />
-                  Use at least 8 characters with a mix of letters and numbers
-                </p>
-              </div>
+                    <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
+                      <div className="w-10 h-10 rounded-lg bg-[#2f4fa8]/10 text-[#2f4fa8] flex items-center justify-center flex-shrink-0 overflow-hidden">
+                        {hasAdmins && contact.profile_pic && !failedAvatars[idx] ? (
+                          <img
+                            src={contact.profile_pic}
+                            alt={contact.name}
+                            onError={() =>
+                              setFailedAvatars((prev) => ({ ...prev, [idx]: true }))
+                            }
+                            className="w-full h-full object-cover"
+                          />
+                        ) : hasAdmins ? (
+                          <User size={20} />
+                        ) : (
+                          <Building2 size={20} />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-[#c53336] uppercase tracking-wider">
+                          {hasAdmins ? `Administrator ${contactsToDisplay.length > 1 ? idx + 1 : ''}`.trim() : 'School Office'}
+                        </p>
+                        <h3 className="text-base font-bold text-[#2f4fa8] truncate">{contact.name}</h3>
+                      </div>
+                    </div>
 
-              {/* Action Buttons */}
-              <div className="space-y-3 pt-4">
-                <button
-                  type="submit"
-                  disabled={resetProcessing || resetFeedback?.type === 'success'}
-                  className="w-full bg-[#2f4fa8] hover:bg-[#264190] text-white px-4 py-3 rounded-lg font-bold shadow-lg shadow-[#2f4fa8]/20 transition-all transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed"
-                >
-                  <KeyRound size={18} />
-                  {resetProcessing ? 'Resetting Password...' : 'Reset Password'}
-                </button>
+                    <div className="space-y-2 text-sm">
+                      <div className="flex items-center gap-3 text-gray-600">
+                        <Phone size={16} className="text-[#2f4fa8] flex-shrink-0" />
+                        <span className="font-medium text-gray-400 text-xs uppercase w-14 flex-shrink-0">Telefon</span>
+                        {contact.phone && contact.phone !== '-' ? (
+                          <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="font-semibold text-gray-800 hover:text-[#2f4fa8] hover:underline">
+                            {contact.phone}
+                          </a>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </div>
 
-                <button
-                  type="button"
-                  onClick={() => { setView('login'); setResetFeedback(null); }}
-                  className="w-full bg-white border-2 border-[#2f4fa8] text-[#2f4fa8] px-4 py-3 rounded-lg font-bold hover:bg-[#2f4fa8] hover:text-white transition-all transform active:scale-[0.98] flex items-center justify-center gap-2"
-                >
-                  <ArrowLeft size={18} />
-                  Back to Login
-                </button>
-              </div>
-            </form>
+                      <div className="flex items-center gap-3 text-gray-600">
+                        <Mail size={16} className="text-[#2f4fa8] flex-shrink-0" />
+                        <span className="font-medium text-gray-400 text-xs uppercase w-14 flex-shrink-0">Email</span>
+                        {contact.email && contact.email !== '-' ? (
+                          <a href={`mailto:${contact.email}`} className="font-semibold text-gray-800 hover:text-[#2f4fa8] hover:underline truncate">
+                            {contact.email}
+                          </a>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Back to Login Button */}
+            <button
+              type="button"
+              onClick={() => setView('login')}
+              className="w-full bg-[#2f4fa8] hover:bg-[#264190] text-white px-4 py-3 rounded-lg font-bold shadow-lg shadow-[#2f4fa8]/20 transition-all transform active:scale-[0.98] flex items-center justify-center gap-2"
+            >
+              <ArrowLeft size={18} />
+              Back to Login
+            </button>
           </div>
 
           {/* Footer */}
@@ -231,10 +225,10 @@ export default function Login() {
               <Shield className="text-white" size={48} />
             </div>
             <h2 className="text-4xl xl:text-5xl font-bold text-white mb-6 leading-tight">
-              Secure Password<br />Recovery
+              Account Access<br />Assistance
             </h2>
             <p className="text-blue-100/80 max-w-md mx-auto text-lg leading-relaxed">
-              We've got you covered. Reset your password securely and get back to managing your attendance system.
+              For security reasons, password resets are handled directly by your school administrator.
             </p>
           </div>
 
@@ -243,11 +237,11 @@ export default function Login() {
             <div className="bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:bg-white/15 transition-all">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-lg bg-[#c53336] flex items-center justify-center flex-shrink-0">
-                  <Lock className="text-white" size={24} />
+                  <Shield className="text-white" size={24} />
                 </div>
                 <div className="text-left">
-                  <h3 className="text-white font-bold mb-1">Encrypted & Secure</h3>
-                  <p className="text-blue-100/70 text-sm">Your data is protected with industry-standard encryption</p>
+                  <h3 className="text-white font-bold mb-1">Verified Reset Process</h3>
+                  <p className="text-blue-100/70 text-sm">Administrators verify your identity before issuing a new password</p>
                 </div>
               </div>
             </div>
@@ -255,11 +249,11 @@ export default function Login() {
             <div className="bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:bg-white/15 transition-all">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-lg bg-[#c53336] flex items-center justify-center flex-shrink-0">
-                  <KeyRound className="text-white" size={24} />
+                  <Phone className="text-white" size={24} />
                 </div>
                 <div className="text-left">
-                  <h3 className="text-white font-bold mb-1">Quick Recovery</h3>
-                  <p className="text-blue-100/70 text-sm">Reset your password in just a few simple steps</p>
+                  <h3 className="text-white font-bold mb-1">Direct Support</h3>
+                  <p className="text-blue-100/70 text-sm">Reach out by phone or email for quick assistance</p>
                 </div>
               </div>
             </div>
@@ -371,8 +365,6 @@ export default function Login() {
                 </button>
               </div>
             </div>
-
-
           </form>
         </div>
 

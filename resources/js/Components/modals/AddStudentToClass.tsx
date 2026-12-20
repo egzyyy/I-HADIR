@@ -72,40 +72,142 @@ export const AddStudentToClass = ({ onBack, classId, classNameStr, isTeacher, cl
   };
 
   const handlePrintQr = (student: Student, className: string) => {
+    const templateUrl = `${window.location.origin}/images/student-card-template.png`;
+    const upperName = (student.name || '').trim().toUpperCase();
+    const upperClass = (className || '').trim().toUpperCase();
+    // Scale font down slightly for very long names so text stays inside the red box
+    const nameFontSize = upperName.length > 34 ? '8.5pt' : upperName.length > 24 ? '9.5pt' : '10.5pt';
+
     import('qrcode').then((QRCode) => {
       const canvas = document.createElement('canvas');
       QRCode.toCanvas(canvas, student.ic_number, {
-        width: 200,
-        margin: 2,
-        color: { dark: '#2f4fa8', light: '#ffffff' },
+        width: 320,
+        margin: 1,
+        color: { dark: '#000000', light: '#ffffff' },
       }).then(() => {
-        const dataUrl = canvas.toDataURL('image/png');
+        const qrDataUrl = canvas.toDataURL('image/png');
         const win = window.open('', '_blank');
         if (!win) return;
+
         win.document.write(`
+          <!DOCTYPE html>
           <html>
             <head>
-              <title>QR Code - ${student.name}</title>
+              <title>Student ID Card - ${upperName}</title>
               <style>
                 * { margin: 0; padding: 0; box-sizing: border-box; }
-                body { display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: Arial, sans-serif; background: white; }
-                .card { text-align: center; border: 2px solid #2f4fa8; border-radius: 12px; padding: 24px 32px; width: 280px; }
-                .school { font-size: 10px; font-weight: bold; color: #6b7280; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; }
-                .qr { margin: 0 auto 16px; display: block; }
-                .name { font-size: 14px; font-weight: 900; color: #2f4fa8; margin-bottom: 4px; }
-                .ic { font-size: 11px; color: #6b7280; margin-bottom: 4px; }
-                .class { font-size: 11px; font-weight: bold; color: #c53336; }
+                @page {
+                  margin: 10mm;
+                  size: auto;
+                }
+                body {
+                  display: flex;
+                  justify-content: center;
+                  align-items: center;
+                  min-height: 100vh;
+                  background: #f3f4f6;
+                  font-family: 'Segoe UI', Arial, sans-serif;
+                  -webkit-print-color-adjust: exact;
+                  print-color-adjust: exact;
+                }
+                .id-card {
+                  position: relative;
+                  width: 54mm;
+                  height: 86mm;
+                  background: #ffffff;
+                  overflow: hidden;
+                  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+                }
+                .template-bg {
+                  position: absolute;
+                  inset: 0;
+                  width: 100%;
+                  height: 100%;
+                  object-fit: fill;
+                  display: block;
+                }
+                /* Orange box: QR Code */
+                .qr-box {
+                  position: absolute;
+                  top: 18.2%;
+                  left: 19.2%;
+                  width: 61.6%;
+                  height: 35.4%;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  padding: 1.5mm;
+                }
+                .qr-box img {
+                  max-width: 100%;
+                  max-height: 100%;
+                  width: auto;
+                  height: auto;
+                  display: block;
+                }
+                /* Red box: Student Name & Class */
+                .info-box {
+                  position: absolute;
+                  top: 60.4%;
+                  left: 5%;
+                  width: 90%;
+                  height: 17%;
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
+                  text-align: center;
+                  padding: 1mm 2mm;
+                  gap: 1.2mm;
+                  overflow: hidden;
+                }
+                .student-name {
+                  font-size: ${nameFontSize};
+                  font-weight: 800;
+                  color: #111827;
+                  line-height: 1.15;
+                  word-break: break-word;
+                }
+                .student-class {
+                  font-size: 9pt;
+                  font-weight: 700;
+                  color: #1c3068;
+                  line-height: 1.1;
+                }
+                @media print {
+                  body {
+                    background: #ffffff;
+                    min-height: auto;
+                    display: block;
+                  }
+                  .id-card {
+                    box-shadow: none;
+                    margin: 0 auto;
+                  }
+                }
               </style>
             </head>
             <body>
-              <div class="card">
-                <div class="school">I-HADIR Attendance System</div>
-                <img src="${dataUrl}" class="qr" width="200" height="200" />
-                <div class="name">${student.name}</div>
-                <div class="ic">IC: ${student.ic_number}</div>
-                <div class="class">${className}</div>
+              <div class="id-card">
+                <img src="${templateUrl}" class="template-bg" alt="ID Card Template" />
+                <div class="qr-box">
+                  <img src="${qrDataUrl}" alt="QR Code" />
+                </div>
+                <div class="info-box">
+                  <div class="student-name">${upperName}</div>
+                  <div class="student-class">${upperClass}</div>
+                </div>
               </div>
-              <script>window.onload = () => { window.print(); window.onafterprint = () => window.close(); }<\/script>
+              <script>
+                window.onload = function () {
+                  setTimeout(function () {
+                    window.print();
+                  }, 300);
+                };
+                window.onafterprint = function () {
+                  window.close();
+                };
+              </script>
             </body>
           </html>
         `);

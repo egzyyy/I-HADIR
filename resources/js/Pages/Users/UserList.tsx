@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Search, Info, Trash2, ChevronDown, QrCode, ArrowUpDown, ArrowUp, ArrowDown, Trophy } from 'lucide-react';
+import { Search, Info, Trash2, ChevronDown, QrCode, ArrowUpDown, ArrowUp, ArrowDown, Trophy, Download, Printer } from 'lucide-react';
 import DashboardLayout from '../../Layouts/DashboardLayout';
 import { ExportButtons } from '../../Components/dashboard/ExportButtons';
 import { UserInfoModal } from '../../Components/modals/UserInfoModal';
@@ -9,6 +9,7 @@ import { DeleteConfirmationModal } from '../../Components/modals/DeleteConfirmat
 import { EditUserModal } from '../../Components/modals/EditUserModal';
 import { StudentQrModal } from '../../Components/modals/StudentQrModal';
 import { useAuth } from '../../contexts/AuthContext';
+import { downloadBulkQrZip, printBulkQrCards } from '../../lib/idCardBulk';
 import axios from 'axios';
 
 // IMPORT LOGO
@@ -68,6 +69,24 @@ const UserListUnified = () => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [qrUser, setQrUser] = useState<any>(null);
+
+  // QR Bulk Dropdown State
+  const [isQrBulkOpen, setIsQrBulkOpen] = useState(false);
+  const [qrBulkProgress, setQrBulkProgress] = useState<string | null>(null);
+  const qrBulkRef = useRef<HTMLDivElement | null>(null);
+
+  const requiresClassSelection =
+    !isTeacherView && activeTab === 'student' && selectedClass === 'all';
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (qrBulkRef.current && !qrBulkRef.current.contains(e.target as Node)) {
+        setIsQrBulkOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // 1. Initial Load: Fetch Sessions First
   useEffect(() => {
@@ -500,6 +519,66 @@ const UserListUnified = () => {
     }
   };
 
+  // --- QR BULK FUNCTIONS --- //
+  const buildBulkUsers = () =>
+    sortedData.map((item: any) => ({
+      id: item.id,
+      name: item.name,
+      ic_number: item.ic_number,
+      roleLabel: formatRoleLabel(item.role, item.type),
+    }));
+
+  const handleBulkQrDownload = async () => {
+    setIsQrBulkOpen(false);
+    if (sortedData.length === 0) {
+      alert('No users to download QR cards for.');
+      return;
+    }
+
+    const classSlug =
+      activeTab === 'student' && selectedClass !== 'all'
+        ? `_${selectedClass.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
+        : '';
+    const zipFilename = `${activeTab}${classSlug}_qr_cards.zip`;
+
+    setQrBulkProgress(`0/${sortedData.length}`);
+    try {
+      await downloadBulkQrZip(buildBulkUsers(), zipFilename, (done, total) => {
+        setQrBulkProgress(`${done}/${total}`);
+      });
+    } catch (err) {
+      console.error('Bulk QR ZIP failed:', err);
+      alert('Failed to generate QR ZIP file. Please check that the card template image exists.');
+    } finally {
+      setQrBulkProgress(null);
+    }
+  };
+
+  const handleBulkQrPrint = async () => {
+    setIsQrBulkOpen(false);
+    if (sortedData.length === 0) {
+      alert('No users to print QR cards for.');
+      return;
+    }
+
+    const tabLabel = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
+    const title = `${tabLabel} Bulk ID Cards`;
+
+    setQrBulkProgress(`0/${sortedData.length}`);
+    try {
+      await printBulkQrCards(buildBulkUsers(), title, (done, total) => {
+        setQrBulkProgress(`${done}/${total}`);
+      });
+    } catch (err) {
+      console.error('Bulk QR print failed:', err);
+      alert('Failed to prepare bulk QR print.');
+    } finally {
+      setQrBulkProgress(null);
+    }
+
+
+  };
+
   return (
     <>
       <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="max-w-full mx-auto">
@@ -539,13 +618,76 @@ const UserListUnified = () => {
           <div className="p-6">
             <div className="flex flex-col xl:flex-row justify-between items-center gap-4 mb-6">
 
-              <ExportButtons
-                onCopy={handleCopy}
-                onExportCSV={handleExportCSV}
-                onExportExcel={handleExportExcel}
-                onExportPDF={handleExportPDF}
-                onPrint={handleExportPDF}
-              />
+              {/* Left group: Export buttons + QR Bulk attached right beside Print */}
+              <div className="flex flex-wrap items-center gap-2">
+                <ExportButtons
+                  onCopy={handleCopy}
+                  onExportCSV={handleExportCSV}
+                  onExportExcel={handleExportExcel}
+                  onExportPDF={handleExportPDF}
+                  onPrint={handleExportPDF}
+                />
+
+                {/* QR BULK DROPDOWN */}
+                <div ref={qrBulkRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setIsQrBulkOpen((prev) => !prev)}
+                    disabled={!!qrBulkProgress || isLoading || sortedData.length === 0}
+                    className="flex items-center gap-2 px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium text-sm shadow-sm disabled:opacity-50"
+                  >
+                    <QrCode size={16} />
+                    {qrBulkProgress ? `Generating (${qrBulkProgress})...` : 'QR Bulk'}
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform ${isQrBulkOpen ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+
+                  <AnimatePresence>
+                    {isQrBulkOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute left-0 mt-2 w-60 bg-white rounded-xl shadow-xl border border-gray-100 py-1.5 z-30"
+                      >
+                        <div className="px-3.5 py-2 border-b border-gray-100">
+                          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                            {requiresClassSelection
+                              ? 'Class Filter Required'
+                              : `${sortedData.length} ${activeTab}${sortedData.length !== 1 ? 's' : ''} in list`}
+                          </p>
+                        </div>
+
+                        {requiresClassSelection ? (
+                          <div className="px-3.5 py-3 text-xs text-amber-700 bg-amber-50/70 leading-relaxed">
+                            Please select a specific class from the <strong>All Classes</strong> dropdown first to export student QR cards in bulk.
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleBulkQrDownload}
+                              className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2.5 transition-colors"
+                            >
+                              <Download size={15} className="text-indigo-600" /> Download All (ZIP)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleBulkQrPrint}
+                              className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center gap-2.5 transition-colors"
+                            >
+                              <Printer size={15} className="text-role" /> Print All (A4)
+                            </button>
+                          </>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full xl:w-auto">
 
@@ -567,7 +709,6 @@ const UserListUnified = () => {
                       </option>
                     ))}
                   </select>
-                  <ChevronDown size={16} className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none" />
                 </div>
 
                 {/* CLASS FILTER DROPDOWN (Admin on Student tab) */}
@@ -588,7 +729,6 @@ const UserListUnified = () => {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown size={16} className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none" />
                   </div>
                 )}
 

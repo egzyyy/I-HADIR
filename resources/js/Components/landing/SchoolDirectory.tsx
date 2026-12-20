@@ -11,14 +11,14 @@ const CardBody = ({ school }: { school: School }) => (
     <div className="flex items-start gap-4">
       {/* Logo badge (monogram stands in for the school crest) */}
       <div
-        className="flex-shrink-0 w-16 h-16 rounded-2xl flex items-center justify-center text-white font-black text-xl shadow-md"
+        className="flex-shrink-0 w-16 h-16 rounded-2xl flex items-center justify-center text-white font-black text-xl shadow-md p-0.5"
         style={{ backgroundColor: school.themeColor }}
       >
         {school.logo ? (
           <img
             src={school.logo}
             alt={`${school.shortName} logo`}
-            className="w-full h-full object-contain rounded-2xl"
+            className="w-full h-full  object-contain rounded-2xl"
           />
         ) : (
           school.monogram

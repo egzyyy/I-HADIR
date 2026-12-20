@@ -364,14 +364,12 @@ const SchoolOrganization = ({
 
   const MemberCard = ({ member, large = false }: { member: OrgMember; large?: boolean }) => (
     <div
-      className={`rounded-2xl bg-white border border-gray-100 shadow-sm text-center transition-shadow hover:shadow-md ${
-        large ? 'p-6 w-56' : 'p-5 w-48'
-      }`}
+      className={`rounded-2xl bg-white border border-gray-100 shadow-sm text-center transition-shadow hover:shadow-md ${large ? 'p-6 w-56' : 'p-5 w-48'
+        }`}
     >
       <div
-        className={`mx-auto rounded-full flex items-center justify-center mb-3 overflow-hidden ${
-          large ? 'w-18 h-18' : 'w-14 h-14'
-        }`}
+        className={`mx-auto rounded-full flex items-center justify-center mb-3 overflow-hidden ${large ? 'w-18 h-18' : 'w-14 h-14'
+          }`}
         style={{ backgroundColor: `${school.themeColor}14`, color: school.themeColor }}
       >
         {member.photo ? (

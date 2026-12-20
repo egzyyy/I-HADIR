@@ -28,6 +28,8 @@ use App\Http\Controllers\StudentActivityController;
 Route::get('/api/public/schools', [PublicController::class, 'schools']);
 Route::get('/api/public/schools/{slug}', [PublicController::class, 'show']);
 Route::get('/api/public/schools/{slug}/events', [PublicController::class, 'events']);
+Route::get('/api/public/admin-contacts', [PublicController::class, 'adminContacts']);
+
 // Does the kiosk scanner need a location fix before it may scan?
 Route::get('/api/public/scan-policy', [PublicController::class, 'scanPolicy']);
 Route::post('/api/public/verify-location', [PublicController::class, 'verifyLocation']);
@@ -38,7 +40,7 @@ Route::get('/api/branding', [BrandingController::class, 'show']);
 // Authentication Routes
 Route::post('/login', [LoginController::class, 'store']);
 Route::post('/logout', [LoginController::class, 'destroy']);
-Route::post('/password/reset-by-code', [NewPasswordController::class, 'resetBySchoolCode']);
+// Route::post('/password/reset-by-code', [NewPasswordController::class, 'resetBySchoolCode']);
 
 // Registration Route
 Route::post('/users/register', [RegistrationController::class, 'store'])->name('users.register');

@@ -206,4 +206,36 @@ class PublicController extends Controller
     {
         return School::where('slug', $slug)->where('is_active', true)->first();
     }
+
+    public function adminContacts(Request $request)
+    {
+        $school = $request->filled('school')
+            ? School::where('slug', $request->school)->first()
+            : School::first();
+
+        $adminsQuery = User::where('user_type', 'admin')
+            ->orderBy('user_id', 'asc');
+
+        if ($school) {
+            $adminsQuery->where('school_id', $school->school_id);
+        }
+
+        $admins = $adminsQuery->limit(2)->get()->map(function ($admin) {
+            $name = $admin->full_name ?: trim(($admin->first_name ?? '') . ' ' . ($admin->last_name ?? ''));
+
+            return [
+                'name'        => $name ?: 'School Administrator',
+                'email'       => $admin->email ?: '-',
+                'phone'       => $admin->phone_num ?: '-',
+                'profile_pic' => $admin->profile_pic_path
+                    ? Storage::url($admin->profile_pic_path)
+                    : null,
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'data'    => $admins,
+        ]);
+    }
 }
