@@ -27,7 +27,7 @@ export const schools: School[] = [
     monogram: 'PS',
     themeColor: '#2f4fa8',
     accentColor: '#d43c3f',
-    location: 'Dungun, Terengganu',
+    location: 'Pekan, Pahang',
     tagline: 'Building a smart, present, and disciplined generation.',
     hasPortal: true,
   },
